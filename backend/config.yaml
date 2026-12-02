@@ -1,0 +1,10 @@
+#порт для запуска приложения
+port: "3000"
+
+#структура для составления строки бд
+database:
+  port: "5432"
+  domain: "localhost"
+  user: "main"
+  password: "qwerty"
+  dbname: "tts"
