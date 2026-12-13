@@ -57,7 +57,7 @@ services:
       S3_REGION: "${S3_REGION:-us-east-1}"
       S3_USE_SSL: "${S3_USE_SSL:-false}"
       INFERENCE_BASE_URL: "${INFERENCE_BASE_URL:-https://iamsoloma--example-tts-webapp-fastapi-app.us-east.modal.run}"
-      FRONTEND_ORIGINS: "${FRONTEND_ORIGINS:-http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,http://127.0.0.1:4173}"
+      FRONTEND_ORIGINS: "${FRONTEND_ORIGINS:-http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,http://127.0.0.1:4173,https://r3po.ru}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -73,7 +73,28 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  caddy:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    image: tts-comparison-frontend:local
+    profiles: ["https"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
   s3data:
   drizzle-data:
+  caddy_data:
+  caddy_config:

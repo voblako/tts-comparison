@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './App.css';
 
-const API_URL = (import.meta.env.VITE_BACKEND_API_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+const API_URL = (import.meta.env.VITE_BACKEND_API_URL ?? '').replace(/\/+$/, '');
 const POLL_INTERVAL_MS = 1500;
 const MAX_POLL_TIME_MS = 40 * 60 * 1000;
 

@@ -36,6 +36,37 @@ the host. `DB_NAME`, `DB_USER`, and `DB_PASSWORD` also initialize the bundled
 PostgreSQL container on first startup; changing them later does not rewrite
 credentials in its existing persistent volume.
 
+## Frontend and public HTTPS
+
+The optional Caddy service serves the frontend and reverse-proxies `/api/*`
+and `/health` to the backend. Both use the same origin, so the browser does
+not need cross-origin API access. The frontend image is built from
+`frontend/Dockerfile` as part of Compose.
+
+Before enabling Caddy:
+
+1. Point the `r3po.ru` A record at the VPS public IPv4 address. If it has an
+   AAAA record, it must point to this VPS too.
+2. Allow inbound TCP ports 80 and 443 on the VPS and its firewall.
+3. If `.env` does not exist, copy `.env.example` to `.env`; otherwise edit the
+   existing file. The default `FRONTEND_ORIGINS` already allows `https://r3po.ru`;
+   adjust it if you use a different frontend hostname.
+4. Start the stack with Caddy enabled:
+
+   ```shell
+   docker compose --profile https up -d --build --wait
+   ```
+
+Caddy obtains and renews a publicly trusted certificate automatically. Its
+certificate data is persisted in the `caddy_data` volume.
+The backend remains bound to `127.0.0.1:3000` on the host; public web and API
+traffic goes through Caddy at `https://r3po.ru`.
+
+For local development, start the backend stack without the `https` profile,
+then run `npm run dev` in `frontend/`. Vite proxies `/api/*` to
+`http://127.0.0.1:3000`. To use another backend directly, set
+`VITE_BACKEND_API_URL` before starting Vite.
+
 ## Stored records
 
 - `voices`: source filename, transcript, and S3 object key for the uploaded
