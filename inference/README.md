@@ -34,6 +34,13 @@ curl -X POST "$MODAL_URL/generate" \
 The response contains a `call_id`. Poll the result endpoint until it returns
 the WAV audio (HTTP 200). While generation is running, it returns HTTP 202
 with `{"status":"processing","message":"Генерация ещё выполняется."}`.
+The completed WAV response includes `X-Inference-Seconds`,
+`X-Audio-Duration-Seconds`, `X-GPU-Model`,
+`X-GPU-Peak-Memory-Allocated-Bytes`, and
+`X-GPU-Peak-Memory-Reserved-Bytes` headers. The inference time excludes queue
+wait, model loading, preprocessing, and WAV encoding; calculate RTF as
+`X-Inference-Seconds / X-Audio-Duration-Seconds`. GPU memory values are bytes
+reported by PyTorch's CUDA allocator and include the model's resident memory.
 
 ```shell
 curl "$MODAL_URL/result/$CALL_ID" --output speech.wav

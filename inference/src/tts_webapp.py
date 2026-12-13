@@ -68,13 +68,40 @@ def fastapi_app():
         except modal.exception.OutputExpiredError:
             raise HTTPException(status_code=404, detail="Generation result expired")
 
-        if not isinstance(result, bytes):
+        if not isinstance(result, dict):
             raise HTTPException(status_code=500, detail="Generation returned an invalid result")
+        audio = result.get("audio")
+        metrics = result.get("metrics")
+        if not isinstance(audio, bytes) or not isinstance(metrics, dict):
+            raise HTTPException(status_code=500, detail="Generation returned invalid audio or metrics")
+
+        required_metrics = (
+            "inference_seconds",
+            "audio_duration_seconds",
+            "gpu_model",
+            "gpu_peak_memory_allocated_bytes",
+            "gpu_peak_memory_reserved_bytes",
+        )
+        if any(name not in metrics for name in required_metrics):
+            raise HTTPException(status_code=500, detail="Generation metrics are incomplete")
+
+        headers = {
+            "Content-Disposition": 'attachment; filename="speech.wav"',
+            "X-Inference-Seconds": f"{metrics['inference_seconds']:.6f}",
+            "X-Audio-Duration-Seconds": f"{metrics['audio_duration_seconds']:.6f}",
+            "X-GPU-Model": metrics["gpu_model"] or "unavailable",
+            "X-GPU-Peak-Memory-Allocated-Bytes": str(
+                metrics["gpu_peak_memory_allocated_bytes"] or 0
+            ),
+            "X-GPU-Peak-Memory-Reserved-Bytes": str(
+                metrics["gpu_peak_memory_reserved_bytes"] or 0
+            ),
+        }
 
         return Response(
-            content=result,
+            content=audio,
             media_type="audio/wav",
-            headers={"Content-Disposition": 'attachment; filename="speech.wav"'},
+            headers=headers,
         )
 
     return web_app

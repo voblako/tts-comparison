@@ -1,6 +1,7 @@
 from contextlib import contextmanager
 import io
 import tempfile
+import time
 from typing import Any, Generator
 
 import modal
@@ -49,6 +50,37 @@ def _wav_bytes(waveform: Any, sample_rate: int) -> bytes:
     return buffer.getvalue()
 
 
+def _start_inference(torch: Any) -> float:
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+        torch.cuda.reset_peak_memory_stats()
+    return time.perf_counter()
+
+
+def _generation_metrics(
+    torch: Any,
+    started_at: float,
+    waveform: Any,
+    sample_rate: int,
+) -> dict[str, Any]:
+    gpu_model = None
+    peak_memory_allocated_bytes = None
+    peak_memory_reserved_bytes = None
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+        gpu_model = torch.cuda.get_device_name(torch.cuda.current_device())
+        peak_memory_allocated_bytes = torch.cuda.max_memory_allocated()
+        peak_memory_reserved_bytes = torch.cuda.max_memory_reserved()
+
+    return {
+        "inference_seconds": time.perf_counter() - started_at,
+        "audio_duration_seconds": waveform.shape[0] / sample_rate,
+        "gpu_model": gpu_model,
+        "gpu_peak_memory_allocated_bytes": peak_memory_allocated_bytes,
+        "gpu_peak_memory_reserved_bytes": peak_memory_reserved_bytes,
+    }
+
+
 @contextmanager
 def _reference_audio_file(audio: bytes) -> Generator[str, None, None]:
     with tempfile.NamedTemporaryFile(suffix=".wav") as audio_file:
@@ -67,7 +99,9 @@ def _reference_audio_file(audio: bytes) -> Generator[str, None, None]:
     volumes={MODEL_CACHE_PATH: audio8_cache_volume},
 )
 @modal.concurrent(max_inputs=MAX_INPUTS_PER_CONTAINER)
-def generate_audio8(text: str, reference_text: str, reference_audio: bytes) -> bytes:
+def generate_audio8(
+    text: str, reference_text: str, reference_audio: bytes
+) -> dict[str, Any]:
     import torch
     from transformers import AutoModel, AutoProcessor
 
@@ -94,6 +128,7 @@ def generate_audio8(text: str, reference_text: str, reference_audio: bytes) -> b
         )
     inputs = {name: value.to(device) for name, value in inputs.items()}
 
+    started_at = _start_inference(torch)
     with torch.inference_mode():
         output = model.generate(
             **inputs,
@@ -107,7 +142,9 @@ def generate_audio8(text: str, reference_text: str, reference_audio: bytes) -> b
         waveforms, waveform_lengths = model.decode_audio(output.codes)
 
     waveform = waveforms[0, : int(waveform_lengths[0])].float().cpu().numpy()
-    return _wav_bytes(waveform, model.config.codec_sample_rate)
+    sample_rate = model.config.codec_sample_rate
+    metrics = _generation_metrics(torch, started_at, waveform, sample_rate)
+    return {"audio": _wav_bytes(waveform, sample_rate), "metrics": metrics}
 
 
 @app.function(
@@ -120,7 +157,7 @@ def generate_audio8(text: str, reference_text: str, reference_audio: bytes) -> b
     volumes={MODEL_CACHE_PATH: zonos_cache_volume},
 )
 @modal.concurrent(max_inputs=MAX_INPUTS_PER_CONTAINER)
-def generate_zonos3(text: str, reference_audio: bytes) -> bytes:
+def generate_zonos3(text: str, reference_audio: bytes) -> dict[str, Any]:
     import soundfile as sf
     import torch
     from transformers import AutoModel
@@ -137,13 +174,19 @@ def generate_zonos3(text: str, reference_audio: bytes) -> bytes:
         dtype="float32",
         always_2d=True,
     )
+    started_at = _start_inference(torch)
     output = model.generate(
         text,
         speaker_audio=waveform.T,
         speaker_sample_rate=sample_rate,
         seed=1,
     )
-    return _wav_bytes(output.waveform.detach().cpu().numpy(), output.sampling_rate)
+    waveform = output.waveform.detach().cpu().numpy()
+    metrics = _generation_metrics(torch, started_at, waveform, output.sampling_rate)
+    return {
+        "audio": _wav_bytes(waveform, output.sampling_rate),
+        "metrics": metrics,
+    }
 
 
 @app.function(
@@ -156,7 +199,8 @@ def generate_zonos3(text: str, reference_audio: bytes) -> bytes:
     volumes={MODEL_CACHE_PATH: voxcpm_cache_volume},
 )
 @modal.concurrent(max_inputs=MAX_INPUTS_PER_CONTAINER)
-def generate_voxcpm(text: str, reference_audio: bytes) -> bytes:
+def generate_voxcpm(text: str, reference_audio: bytes) -> dict[str, Any]:
+    import torch
     from voxcpm import VoxCPM
 
     if "voxcpm" not in _MODEL_CACHE:
@@ -168,6 +212,7 @@ def generate_voxcpm(text: str, reference_audio: bytes) -> bytes:
 
     model = _MODEL_CACHE["voxcpm"]
     with _reference_audio_file(reference_audio) as audio_path:
+        started_at = _start_inference(torch)
         waveform = model.generate(
             text=text,
             reference_wav_path=audio_path,
@@ -176,7 +221,9 @@ def generate_voxcpm(text: str, reference_audio: bytes) -> bytes:
         )
     if hasattr(waveform, "detach"):
         waveform = waveform.detach().cpu().numpy()
-    return _wav_bytes(waveform, model.tts_model.sample_rate)
+    sample_rate = model.tts_model.sample_rate
+    metrics = _generation_metrics(torch, started_at, waveform, sample_rate)
+    return {"audio": _wav_bytes(waveform, sample_rate), "metrics": metrics}
 
 
 @app.function(
@@ -189,7 +236,9 @@ def generate_voxcpm(text: str, reference_audio: bytes) -> bytes:
     volumes={MODEL_CACHE_PATH: omnivoice_cache_volume},
 )
 @modal.concurrent(max_inputs=MAX_INPUTS_PER_CONTAINER)
-def generate_omnivoice(text: str, reference_text: str, reference_audio: bytes) -> bytes:
+def generate_omnivoice(
+    text: str, reference_text: str, reference_audio: bytes
+) -> dict[str, Any]:
     import torch
     from omnivoice import OmniVoice
 
@@ -204,12 +253,18 @@ def generate_omnivoice(text: str, reference_text: str, reference_audio: bytes) -
 
     model = _MODEL_CACHE["omnivoice"]
     with _reference_audio_file(reference_audio) as audio_path:
+        started_at = _start_inference(torch)
         waveforms = model.generate(
             text=text,
             ref_audio=audio_path,
             ref_text=reference_text,
         )
-    return _wav_bytes(waveforms[0], 24000)
+    waveform = waveforms[0]
+    if hasattr(waveform, "detach"):
+        waveform = waveform.detach().cpu().numpy()
+    sample_rate = 24000
+    metrics = _generation_metrics(torch, started_at, waveform, sample_rate)
+    return {"audio": _wav_bytes(waveform, sample_rate), "metrics": metrics}
 
 
 @app.local_entrypoint()
