@@ -1,10 +1,22 @@
 #порт для запуска приложения
+host: "127.0.0.1"
 port: "3000"
 
 #структура для составления строки бд
 database:
   port: "5432"
-  domain: "localhost"
+  domain: "127.0.0.1"
   user: "main"
   password: "qwerty"
   dbname: "tts"
+
+inference:
+  base_url: "https://iamsoloma--example-tts-webapp-fastapi-app.us-east.modal.run"
+
+s3:
+  endpoint: "127.0.0.1:9000"
+  bucket: "tts-comparison"
+  region: "us-east-1"
+  use_ssl: false
+
+frontend_origins: "http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,http://127.0.0.1:4173"

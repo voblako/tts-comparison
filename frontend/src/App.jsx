@@ -1,12 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import './App.css';
 
-const API_URL = (
-  import.meta.env.VITE_INFERENCE_API_URL
-  || 'https://iamsoloma--example-tts-webapp-fastapi-app.us-east.modal.run'
-).replace(/\/+$/, '');
-const POLL_INTERVAL_MS = 2000;
-const MAX_POLL_TIME_MS = 15 * 60 * 1000;
+const API_URL = (import.meta.env.VITE_BACKEND_API_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+const POLL_INTERVAL_MS = 1500;
+const MAX_POLL_TIME_MS = 40 * 60 * 1000;
 
 const MODELS = [
   { id: 'audio8', name: 'Audio-8', color: 'red' },
@@ -18,7 +15,6 @@ const MODELS = [
 const INITIAL_RESULTS = MODELS.map((model) => ({
   ...model,
   status: 'idle',
-  callId: null,
   audioUrl: null,
   metrics: null,
   error: null,
@@ -47,66 +43,34 @@ const wait = (milliseconds, signal) =>
 async function getErrorMessage(response) {
   try {
     const body = await response.json();
-    return body.detail || body.message || `Ошибка сервера (${response.status}).`;
+    return body.error || body.detail || body.message || `Ошибка сервера (${response.status}).`;
   } catch {
     return `Ошибка сервера (${response.status}).`;
   }
 }
 
-async function generate(model, text, referenceText, referenceAudio, signal, onCallId) {
-  const formData = new FormData();
-  formData.append('model', model.id);
-  formData.append('text', text);
-  formData.append('reference_text', referenceText);
-  formData.append('reference_audio', referenceAudio);
-
-  const submitResponse = await fetch(`${API_URL}/generate`, {
-    method: 'POST',
-    body: formData,
-    signal,
-  });
-  if (!submitResponse.ok) {
-    throw new Error(await getErrorMessage(submitResponse));
-  }
-
-  const { call_id: callId } = await submitResponse.json();
-  if (!callId) throw new Error('Сервер не вернул идентификатор генерации.');
-  onCallId(callId);
-
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < MAX_POLL_TIME_MS) {
-    await wait(POLL_INTERVAL_MS, signal);
-    const resultResponse = await fetch(`${API_URL}/result/${encodeURIComponent(callId)}`, { signal });
-
-    if (resultResponse.status === 202) continue;
-    if (!resultResponse.ok) {
-      throw new Error(await getErrorMessage(resultResponse));
-    }
-
-    const inferenceSeconds = resultResponse.headers.get('X-Inference-Seconds');
-    const audioDurationSeconds = resultResponse.headers.get('X-Audio-Duration-Seconds');
-    const peakAllocatedBytes = resultResponse.headers.get('X-GPU-Peak-Memory-Allocated-Bytes');
-    const peakReservedBytes = resultResponse.headers.get('X-GPU-Peak-Memory-Reserved-Bytes');
-    if ([inferenceSeconds, audioDurationSeconds, peakAllocatedBytes, peakReservedBytes].some((value) => value === null)) {
-      throw new Error('Сервер вернул неполные метрики инференса.');
-    }
-
-    const metrics = {
-      inference_seconds: Number(inferenceSeconds),
-      audio_duration_seconds: Number(audioDurationSeconds),
-      gpu_model: resultResponse.headers.get('X-GPU-Model') || 'unavailable',
-      gpu_peak_memory_allocated_bytes: Number(peakAllocatedBytes),
-      gpu_peak_memory_reserved_bytes: Number(peakReservedBytes),
+function mapGenerations(generations, previous = []) {
+  return generations.map((generation) => {
+    const model = MODELS.find(({ id }) => id === generation.model);
+    const old = previous.find(({ id }) => id === generation.id);
+    return {
+      id: generation.id,
+      model: generation.model,
+      name: generation.model_name || model?.name || generation.model,
+      color: model?.color || 'blue',
+      status: generation.status === 'completed'
+        ? 'done'
+        : generation.status === 'failed'
+          ? 'error'
+          : generation.status,
+      audioUrl: generation.status === 'completed'
+        ? `${API_URL}/api/generations/${generation.id}/audio`
+        : null,
+      metrics: generation.metrics || null,
+      error: generation.error || null,
+      rank: generation.rank ? String(generation.rank) : old?.rank || '',
     };
-
-    if (Object.values(metrics).some((value) => typeof value === 'number' && !Number.isFinite(value))) {
-      throw new Error('Сервер вернул неполные метрики инференса.');
-    }
-
-    return { audio: await resultResponse.blob(), callId, metrics };
-  }
-
-  throw new Error('Превышено время ожидания генерации. Попробуйте запустить её ещё раз.');
+  });
 }
 
 function formatDuration(seconds) {
@@ -188,6 +152,72 @@ function GenerationCard({ result, stage, onRankChange, usedRanks, onRetry }) {
   );
 }
 
+function Leaderboard({ entries, loading, error, onRefresh }) {
+  return (
+    <aside className="leaderboard-sidebar" aria-labelledby="leaderboard-title">
+      <header className="leaderboard-header">
+        <div>
+          <span className="eyebrow">Все сравнения</span>
+          <h2 id="leaderboard-title">Общий рейтинг</h2>
+        </div>
+        <button
+          className="leaderboard-refresh"
+          type="button"
+          onClick={onRefresh}
+          disabled={loading}
+          aria-label="Обновить общий рейтинг"
+          title="Обновить"
+        >
+          ↻
+        </button>
+      </header>
+      <p className="leaderboard-formula">
+        Среднее по прогонам <span>((4 − место) / 3) / RTF</span>
+      </p>
+      {error ? (
+        <div className="leaderboard-message leaderboard-message--error" role="status">
+          <p>{error}</p>
+          <button type="button" onClick={onRefresh}>Повторить</button>
+        </div>
+      ) : loading && entries.length === 0 ? (
+        <p className="leaderboard-message" role="status">Загружаем рейтинг…</p>
+      ) : (
+        <ol className="leaderboard-list">
+          {entries.map((entry) => {
+            const model = MODELS.find(({ id }) => id === entry.model);
+            return (
+              <li className="leaderboard-entry" key={entry.model}>
+                <span className={`leaderboard-rank${entry.rank === 1 ? ' leaderboard-rank--first' : ''}`}>
+                  {entry.rank ?? '—'}
+                </span>
+                <div className="leaderboard-model">
+                  <span className={`leaderboard-model-name model-text--${model?.color || 'blue'}`}>
+                    {entry.model_name}
+                  </span>
+                  {entry.votes > 0 ? (
+                    <span className="leaderboard-stats">
+                      {entry.votes} оценок · RTF {entry.rtf?.toFixed(3) ?? '—'}
+                    </span>
+                  ) : (
+                    <span className="leaderboard-stats">Пока нет оценок</span>
+                  )}
+                </div>
+                <span className="leaderboard-score" title="Средний балл прогона: нормированная оценка / RTF">
+                  {entry.combined_score == null ? '—' : entry.combined_score.toFixed(2)}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <footer className="leaderboard-footer">
+        <span>Чем выше итоговый балл, тем лучше.</span>
+        <span>RTF = инференс / длительность аудио</span>
+      </footer>
+    </aside>
+  );
+}
+
 export default function App() {
   const [page, setPage] = useState('setup');
   const [text, setText] = useState('');
@@ -196,59 +226,75 @@ export default function App() {
   const [results, setResults] = useState(INITIAL_RESULTS);
   const [error, setError] = useState('');
   const [submission, setSubmission] = useState(null);
+  const [requestId, setRequestId] = useState(null);
+  const [creatingRequest, setCreatingRequest] = useState(false);
+  const [savingRanking, setSavingRanking] = useState(false);
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(true);
+  const [leaderboardError, setLeaderboardError] = useState('');
   const controller = useRef(null);
-  const objectUrls = useRef(new Set());
 
-  const clearAudioUrls = () => {
-    objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
-    objectUrls.current.clear();
-  };
+  const requestLeaderboard = useCallback(async (signal) => {
+    const response = await fetch(`${API_URL}/api/leaderboard`, { signal });
+    if (!response.ok) throw new Error(await getErrorMessage(response));
+    return response.json();
+  }, []);
+
+  const refreshLeaderboard = useCallback(async () => {
+    setLeaderboardLoading(true);
+    try {
+      setLeaderboard(await requestLeaderboard());
+      setLeaderboardError('');
+    } catch (loadError) {
+      setLeaderboardError(loadError.message);
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  }, [requestLeaderboard]);
 
   useEffect(() => () => {
     controller.current?.abort();
-    objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
   }, []);
 
-  const setResult = (id, updates) => {
-    setResults((current) => current.map((result) => (
-      result.id === id ? { ...result, ...updates } : result
-    )));
-  };
-
-  const runGeneration = async (model, signal) => {
-    setResult(model.id, { status: 'queued', error: null, audioUrl: null, metrics: null });
-    try {
-      setResult(model.id, { status: 'running' });
-      const generated = await generate(
-        model,
-        text.trim(),
-        referenceText.trim(),
-        referenceAudio,
-        signal,
-        (callId) => setResult(model.id, { callId, status: 'running' }),
-      );
-      const audioUrl = URL.createObjectURL(generated.audio);
-      objectUrls.current.add(audioUrl);
-      setResult(model.id, {
-        status: 'done',
-        callId: generated.callId,
-        audioUrl,
-        metrics: generated.metrics,
+  useEffect(() => {
+    const leaderboardController = new AbortController();
+    requestLeaderboard(leaderboardController.signal)
+      .then(setLeaderboard)
+      .catch((loadError) => {
+        if (loadError.name !== 'AbortError') setLeaderboardError(loadError.message);
+      })
+      .finally(() => {
+        if (!leaderboardController.signal.aborted) setLeaderboardLoading(false);
       });
-    } catch (generationError) {
-      if (generationError.name !== 'AbortError') {
-        setResult(model.id, { status: 'error', error: generationError.message });
+    return () => leaderboardController.abort();
+  }, [requestLeaderboard]);
+
+  const pollRequest = async (id, signal) => {
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < MAX_POLL_TIME_MS) {
+      try {
+        await wait(POLL_INTERVAL_MS, signal);
+        const response = await fetch(`${API_URL}/api/generation-requests/${id}`, { signal });
+        if (!response.ok) throw new Error(await getErrorMessage(response));
+        const request = await response.json();
+        setResults((current) => mapGenerations(request.generations, current));
+        setError('');
+        if (request.status === 'completed' || request.status === 'failed') {
+          setPage('results');
+          return;
+        }
+      } catch (pollError) {
+        if (pollError.name === 'AbortError') return;
+        setError(`Пока нет связи с backend: ${pollError.message}. Продолжаем проверять статус.`);
       }
     }
+    setError('Истекло время ожидания backend. Можно начать новый тест.');
+    setPage('results');
   };
 
   const startGenerations = async (event) => {
     event.preventDefault();
     setError('');
-    if (!API_URL) {
-      setError('Не задан адрес инференса. Укажите VITE_INFERENCE_API_URL и перезапустите frontend.');
-      return;
-    }
     if (!text.trim()) {
       setError('Введите текст для озвучивания.');
       return;
@@ -266,29 +312,61 @@ export default function App() {
       return;
     }
 
-    clearAudioUrls();
-    setResults(INITIAL_RESULTS);
-    setSubmission(null);
-    setPage('generating');
-    const requestController = new AbortController();
-    controller.current = requestController;
-    await Promise.all(MODELS.map((model) => runGeneration(model, requestController.signal)));
-    if (!requestController.signal.aborted) setPage('results');
+    const formData = new FormData();
+    formData.append('text', text.trim());
+    formData.append('reference_text', referenceText.trim());
+    formData.append('reference_audio', referenceAudio);
+
+    setCreatingRequest(true);
+    try {
+      const response = await fetch(`${API_URL}/api/generation-requests`, {
+        method: 'POST',
+        body: formData,
+      });
+      if (!response.ok) throw new Error(await getErrorMessage(response));
+      const request = await response.json();
+      const requestController = new AbortController();
+      controller.current = requestController;
+      setRequestId(request.id);
+      setResults(mapGenerations(request.generations));
+      setSubmission(null);
+      setPage('generating');
+      await pollRequest(request.id, requestController.signal);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setCreatingRequest(false);
+    }
   };
 
-  const retryGeneration = async (modelId) => {
-    const model = MODELS.find(({ id }) => id === modelId);
-    if (!model) return;
-    const requestController = new AbortController();
-    controller.current = requestController;
-    await runGeneration(model, requestController.signal);
+  const retryGeneration = async (generationId) => {
+    if (!requestId) return;
+    setError('');
+    try {
+      const response = await fetch(
+        `${API_URL}/api/generation-requests/${requestId}/generations/${generationId}/retry`,
+        { method: 'POST' },
+      );
+      if (!response.ok) throw new Error(await getErrorMessage(response));
+      const requestController = new AbortController();
+      controller.current = requestController;
+      setResults((current) => current.map((result) => (
+        result.id === generationId
+          ? { ...result, status: 'queued', error: null, audioUrl: null, metrics: null }
+          : result
+      )));
+      setPage('generating');
+      await pollRequest(requestId, requestController.signal);
+    } catch (retryError) {
+      setError(retryError.message);
+    }
   };
 
   const cancelAndReset = () => {
     controller.current?.abort();
-    clearAudioUrls();
     setResults(INITIAL_RESULTS);
     setSubmission(null);
+    setRequestId(null);
     setError('');
     setPage('setup');
   };
@@ -307,26 +385,42 @@ export default function App() {
     )));
   };
 
-  const submitRanking = (event) => {
+  const submitRanking = async (event) => {
     event.preventDefault();
     if (new Set(results.map((result) => result.rank)).size !== MODELS.length || results.some((result) => !result.rank)) {
       setError('Назначьте уникальное место от 1 до 4 каждой генерации.');
       return;
     }
 
-    setSubmission({
-      text: text.trim(),
-      reference_text: referenceText.trim(),
-      generations: results.map(({ id, name, callId, rank, metrics }) => ({
-        model: id,
-        model_name: name,
-        call_id: callId,
-        rank: Number(rank),
-        metrics,
-      })),
-    });
-    setError('');
-    setPage('complete');
+    setSavingRanking(true);
+    try {
+      const response = await fetch(`${API_URL}/api/generation-requests/${requestId}/rankings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ranks: results.map(({ id, rank }) => ({
+            generation_id: id,
+            rank: Number(rank),
+          })),
+        }),
+      });
+      if (!response.ok) throw new Error(await getErrorMessage(response));
+      await refreshLeaderboard();
+      setSubmission({
+        generations: results.map(({ model, name, rank, metrics }) => ({
+          model,
+          model_name: name,
+          rank: Number(rank),
+          metrics,
+        })),
+      });
+      setError('');
+      setPage('complete');
+    } catch (submitError) {
+      setError(submitError.message);
+    } finally {
+      setSavingRanking(false);
+    }
   };
 
   const usedRanks = new Set(results.map((result) => result.rank).filter(Boolean));
@@ -343,7 +437,14 @@ export default function App() {
         <span className="topbar-note">Слепое сравнение моделей</span>
       </header>
 
-      <main className="main-shell">
+      <div className="workspace-shell">
+        <Leaderboard
+          entries={leaderboard}
+          loading={leaderboardLoading}
+          error={leaderboardError}
+          onRefresh={refreshLeaderboard}
+        />
+        <main className="main-shell">
         {page === 'setup' && (
           <section className="setup-layout">
             <div className="page-intro">
@@ -395,10 +496,10 @@ export default function App() {
                 ))}
               </div>
               {error && <p className="form-error" role="alert">{error}</p>}
-              <button className="primary-button" type="submit">
-                Запустить 4 генерации <span aria-hidden="true">→</span>
+              <button className="primary-button" type="submit" disabled={creatingRequest}>
+                {creatingRequest ? 'Отправляем данные...' : 'Запустить 4 генерации'} <span aria-hidden="true">→</span>
               </button>
-              <p className="privacy-note">Аудио и текст отправляются на настроенный сервер инференса.</p>
+              <p className="privacy-note">Файл загружается один раз в локальный backend, который отправляет задания в inference.</p>
             </form>
           </section>
         )}
@@ -451,7 +552,9 @@ export default function App() {
             {page === 'ranking' && (
               <form className="ranking-footer" onSubmit={submitRanking}>
                 <span>Оценки будут связаны с сохранёнными метриками инференса.</span>
-                <button className="primary-button" type="submit">Сохранить оценки <span aria-hidden="true">→</span></button>
+                <button className="primary-button" type="submit" disabled={savingRanking}>
+                  {savingRanking ? 'Сохраняем...' : 'Сохранить оценки'} <span aria-hidden="true">→</span>
+                </button>
               </form>
             )}
           </section>
@@ -462,7 +565,7 @@ export default function App() {
             <div className="complete-icon" aria-hidden="true">✓</div>
             <span className="eyebrow">04 / Готово</span>
             <h1>Рейтинг сохранён</h1>
-            <p>Оценки и метрики всех четырёх генераций собраны и готовы к отправке на backend.</p>
+            <p>Оценки сохранены в backend и связаны с четырьмя генерациями и их метриками.</p>
             <ol className="final-ranking">
               {[...submission.generations].sort((a, b) => a.rank - b.rank).map((generation) => (
                 <li key={generation.model}>
@@ -472,11 +575,12 @@ export default function App() {
                 </li>
               ))}
             </ol>
-            <p className="privacy-note">Подключение endpoint для передачи рейтинга будет добавлено вместе с backend.</p>
+            <p className="privacy-note">Аудиофайлы и входной референс хранятся в S3-совместимом хранилище.</p>
             <button className="primary-button" type="button" onClick={cancelAndReset}>Начать новый тест</button>
           </section>
         )}
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

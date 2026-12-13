@@ -1,28 +1,18 @@
 # TTS comparison frontend
 
-The frontend sends the entered text, reference transcript, and WAV reference
-audio to all four inference models. Each model is submitted independently and
-its result is polled until the WAV and inference metrics are returned. The
-ranking step keeps each model's call ID and metrics alongside its assigned
-place for the later backend integration.
+The frontend runs locally and talks only to the local Go backend. It uploads
+the reference WAV once with the text and transcript. The backend submits one
+job per model to the inference service, tracks progress, and returns generated
+audio through its own API.
 
-Run the frontend locally. It uses the deployed Modal inference app by default:
+Start the backend and its local PostgreSQL/RustFS services using the instructions
+in [`../backend/README.md`](../backend/README.md), then run:
 
 ```shell
 cd frontend
 npm run dev
 ```
 
-To use a different inference URL, set `VITE_INFERENCE_API_URL` before starting
-Vite. The Modal app must allow the local frontend origin. Its default CORS
-origins are `http://localhost:5173` and `http://localhost:4173`.
-
-```shell
-cd inference
-modal deploy src/tts_webapp.py
-```
-
-The final ranking is currently held in frontend state. There is no backend
-submission endpoint wired up yet; the collected payload includes each model,
-call ID, rank, and the inference time, audio duration, GPU model, and GPU
-memory metrics.
+By default, the frontend uses `http://127.0.0.1:3000`. To change that address,
+set `VITE_BACKEND_API_URL` before starting Vite. The frontend does not call the
+Modal inference URL directly.
