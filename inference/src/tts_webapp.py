@@ -1,9 +1,20 @@
+import os
+
 import modal
 
 JOBS_APP_NAME = "example-tts-jobs"
 
 app = modal.App("example-tts-webapp")
-image = modal.Image.debian_slim(python_version="3.12").uv_pip_install("fastapi[standard]")
+image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .uv_pip_install("fastapi[standard]")
+    .env({
+        "FRONTEND_ORIGINS": os.environ.get(
+            "FRONTEND_ORIGINS",
+            "http://localhost:5173,http://localhost:4173",
+        )
+    })
+)
 
 
 @app.function(image=image)
@@ -11,9 +22,28 @@ image = modal.Image.debian_slim(python_version="3.12").uv_pip_install("fastapi[s
 @modal.asgi_app()
 def fastapi_app():
     from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
+    from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import JSONResponse
 
     web_app = FastAPI()
+    allowed_origins = [
+        origin.strip()
+        for origin in os.environ["FRONTEND_ORIGINS"].split(",")
+        if origin.strip()
+    ]
+    web_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_methods=["GET", "POST"],
+        allow_headers=["*"],
+        expose_headers=[
+            "X-Inference-Seconds",
+            "X-Audio-Duration-Seconds",
+            "X-GPU-Model",
+            "X-GPU-Peak-Memory-Allocated-Bytes",
+            "X-GPU-Peak-Memory-Reserved-Bytes",
+        ],
+    )
     workers = {
         "audio8": "generate_audio8",
         "zonos3-mini": "generate_zonos3",

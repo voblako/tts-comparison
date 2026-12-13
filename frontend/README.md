@@ -1,16 +1,28 @@
-# React + Vite
+# TTS comparison frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The frontend sends the entered text, reference transcript, and WAV reference
+audio to all four inference models. Each model is submitted independently and
+its result is polled until the WAV and inference metrics are returned. The
+ranking step keeps each model's call ID and metrics alongside its assigned
+place for the later backend integration.
 
-Currently, two official plugins are available:
+Run the frontend locally. It uses the deployed Modal inference app by default:
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```shell
+cd frontend
+npm run dev
+```
 
-## React Compiler
+To use a different inference URL, set `VITE_INFERENCE_API_URL` before starting
+Vite. The Modal app must allow the local frontend origin. Its default CORS
+origins are `http://localhost:5173` and `http://localhost:4173`.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```shell
+cd inference
+modal deploy src/tts_webapp.py
+```
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+The final ranking is currently held in frontend state. There is no backend
+submission endpoint wired up yet; the collected payload includes each model,
+call ID, rank, and the inference time, audio duration, GPU model, and GPU
+memory metrics.
