@@ -8,29 +8,33 @@ four separate rows after all four generations complete.
 
 ## Run locally
 
-Start PostgreSQL and the local S3-compatible RustFS service:
+Optionally copy `.env.example` to `.env` and override credentials or service
+addresses. Compose reads `.env` automatically:
 
 ```shell
 cd backend
-docker compose up -d --wait
+cp .env.example .env
+# Edit .env if needed.
+docker compose up -d --build --wait
 ```
 
 RustFS's local console is at `http://localhost:9001`. Its development
-credentials are `tts-local-access` / `tts-local-secret-2026`; the backend
-creates its configured bucket and database tables on startup.
-
-Run the backend in another terminal:
-
-```shell
-cd backend
-go run .
-```
+credentials default to `tts-local-access` / `tts-local-secret-2026`. The
+backend is built as a container, waits until PostgreSQL and RustFS are healthy,
+then creates its configured bucket and database tables on startup. The API is
+available at `http://127.0.0.1:3000`.
 
 Then start the Vite frontend from `frontend/` with `npm run dev`. The backend
 listens on `127.0.0.1:3000`; PostgreSQL and RustFS ports are also bound to
 loopback. Their addresses, credentials, the inference URL, and allowed local
-frontend origins can be changed in `config.yaml` or through the corresponding
-environment variables in `internal/config/config.go`.
+frontend origins can be changed in `.env`. For external PostgreSQL set
+`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`; for external
+S3-compatible storage set `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`,
+`S3_BUCKET`, `S3_REGION`, and `S3_USE_SSL`. Use hostnames and ports reachable
+from inside the backend container, not `localhost` for a service running on
+the host. `DB_NAME`, `DB_USER`, and `DB_PASSWORD` also initialize the bundled
+PostgreSQL container on first startup; changing them later does not rewrite
+credentials in its existing persistent volume.
 
 ## Stored records
 

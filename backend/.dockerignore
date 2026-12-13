@@ -1,0 +1,6 @@
+.env
+.git
+*.log
+*.test
+coverage.out
+tts-backend
