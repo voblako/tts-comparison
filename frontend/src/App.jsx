@@ -85,9 +85,37 @@ function formatMemory(bytes) {
 
 function GenerationCard({ result, stage, onRankChange, usedRanks, onRetry }) {
   const loading = result.status === 'queued' || result.status === 'running';
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
   const rankChoices = [1, 2, 3, 4].filter(
     (rank) => !usedRanks.has(String(rank)) || String(rank) === result.rank,
   );
+
+  const downloadGeneration = async () => {
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const response = await fetch(result.audioUrl);
+      if (!response.ok) throw new Error(`Не удалось скачать аудио (${response.status}).`);
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const filename = result.name
+        .toLowerCase()
+        .replace(/[^a-zа-яё0-9]+/gi, '-')
+        .replace(/^-|-$/g, '') || 'tts';
+      link.href = objectUrl;
+      link.download = `${filename}-generation.wav`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (error) {
+      setDownloadError(error.message);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <article className={`generation-card generation-card--${result.color}`}>
@@ -125,6 +153,18 @@ function GenerationCard({ result, stage, onRankChange, usedRanks, onRetry }) {
           <audio className="result-audio" controls preload="metadata" src={result.audioUrl}>
             Ваш браузер не поддерживает воспроизведение аудио.
           </audio>
+          <div className="generation-actions">
+            <button
+              type="button"
+              className="download-button"
+              onClick={downloadGeneration}
+              disabled={downloading}
+            >
+              <span aria-hidden="true">↓</span>
+              {downloading ? 'Скачиваем...' : 'Скачать WAV'}
+            </button>
+            {downloadError && <span className="download-error" role="alert">{downloadError}</span>}
+          </div>
           <details className="metrics-details">
             <summary>Метрики инференса</summary>
             <dl>
