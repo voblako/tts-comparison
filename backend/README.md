@@ -1,10 +1,10 @@
 # Local backend
 
 The Go backend is the only service the frontend calls. It saves the user's
-generation request and reference voice in PostgreSQL/S3, creates four model
+generation request and reference voice in PostgreSQL/S3, creates five model
 generation records, submits the jobs to the configured inference service,
 polls their results, and stores WAV files and metrics. Rankings are saved as
-four separate rows after all four generations complete.
+five separate rows after all five generations complete.
 
 ## Run locally
 
@@ -79,27 +79,27 @@ then run `npm run dev` in `frontend/`. Vite proxies `/api/*` to
   within its request.
 
 The original reference WAV is uploaded from the browser to the backend once.
-The backend stores it in RustFS and sends it to the four inference workers itself.
+The backend stores it in RustFS and sends it to the five inference workers itself.
 Generated WAVs remain in S3; audio playback is streamed from the backend API.
 Pending and running inference calls are resumed when the backend restarts.
 
 ## API
 
 - `POST /api/generation-requests` — multipart `text`, `reference_text`, and
-  `reference_audio`; returns the request and its four queued generations.
+  `reference_audio`; returns the request and its five queued generations.
 - `GET /api/generation-requests/{requestID}` — request and per-model status,
   errors, and metrics.
 - `POST /api/generation-requests/{requestID}/generations/{generationID}/retry`
   — retry one failed model using the saved reference voice.
 - `GET /api/generations/{generationID}/audio` — stream a completed WAV from
   backend storage.
-- `POST /api/generation-requests/{requestID}/rankings` — save all four
+- `POST /api/generation-requests/{requestID}/rankings` — save all five
   `{generation_id, rank}` entries.
 - `GET /api/leaderboard` — aggregated model scores from all saved rankings.
 
 For each generation, the leaderboard first calculates
-`((4 - rank) / 3) / (inference_seconds / audio_duration_seconds)`, then
+`((5 - rank) / 4) / (inference_seconds / audio_duration_seconds)`, then
 averages those per-generation scores for each model. Rank 1 maps to 1.0 and
-rank 4 maps to 0.0. Only completed generations with saved rankings and valid
+rank 5 maps to 0.0. Only completed generations with saved rankings and valid
 duration metrics are included; models with no ratings are returned without a
 score.

@@ -159,15 +159,15 @@ func (s *Server) SaveGenerationRanks(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid ranking payload")
 		return
 	}
-	if len(body.Ranks) != 4 {
-		writeAPIError(w, http.StatusUnprocessableEntity, "exactly four rankings are required")
+	if len(body.Ranks) != len(inferenceModels) {
+		writeAPIError(w, http.StatusUnprocessableEntity, "exactly five rankings are required")
 		return
 	}
 	seenGenerations := make(map[string]struct{}, len(body.Ranks))
 	seenRanks := make(map[int]struct{}, len(body.Ranks))
 	for _, rank := range body.Ranks {
-		if !uuidPattern.MatchString(rank.GenerationID) || rank.Rank < 1 || rank.Rank > 4 {
-			writeAPIError(w, http.StatusUnprocessableEntity, "each generation needs a valid id and a rank from 1 to 4")
+		if !uuidPattern.MatchString(rank.GenerationID) || rank.Rank < 1 || rank.Rank > len(inferenceModels) {
+			writeAPIError(w, http.StatusUnprocessableEntity, "each generation needs a valid id and a rank from 1 to 5")
 			return
 		}
 		if _, exists := seenGenerations[rank.GenerationID]; exists {

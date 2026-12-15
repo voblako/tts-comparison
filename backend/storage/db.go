@@ -163,7 +163,7 @@ func (db *DB) Migrate(ctx context.Context) error {
 		CREATE TABLE IF NOT EXISTS generation_ranks (
 			request_id UUID NOT NULL,
 			generation_id UUID NOT NULL,
-			rank SMALLINT NOT NULL CHECK (rank BETWEEN 1 AND 4),
+			rank SMALLINT NOT NULL CHECK (rank BETWEEN 1 AND 5),
 			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 			PRIMARY KEY (request_id, generation_id),
 			UNIQUE (request_id, rank),
@@ -174,6 +174,8 @@ func (db *DB) Migrate(ctx context.Context) error {
 		CREATE INDEX IF NOT EXISTS generations_request_id_idx ON generations(request_id);
 		CREATE INDEX IF NOT EXISTS generations_status_idx ON generations(status);
 		`,
+		`ALTER TABLE generation_ranks DROP CONSTRAINT IF EXISTS generation_ranks_rank_check`,
+		`ALTER TABLE generation_ranks ADD CONSTRAINT generation_ranks_rank_check CHECK (rank BETWEEN 1 AND 5)`,
 	}
 	for _, statement := range statements {
 		for _, query := range strings.Split(statement, ";") {
@@ -281,7 +283,7 @@ func (db *DB) GetRequest(ctx context.Context, requestID string) (GenerationReque
 		return GenerationRequest{}, err
 	}
 	defer rows.Close()
-	result.Generations = make([]Generation, 0, 4)
+	result.Generations = make([]Generation, 0, 5)
 	for rows.Next() {
 		var generation Generation
 		var inferenceSeconds, durationSeconds *float64
@@ -521,12 +523,12 @@ func (db *DB) SaveRanks(ctx context.Context, requestID string, ranks []Ranking) 
 	`, requestID).Scan(&completedCount); err != nil {
 		return err
 	}
-	if completedCount != 4 || len(ranks) != 4 {
+	if completedCount != 5 || len(ranks) != 5 {
 		return ErrGenerationNotDone
 	}
 	seenRanks := make(map[int]struct{}, len(ranks))
 	for _, ranking := range ranks {
-		if ranking.Rank < 1 || ranking.Rank > 4 {
+		if ranking.Rank < 1 || ranking.Rank > 5 {
 			return ErrInvalidRanking
 		}
 		if _, exists := seenRanks[ranking.Rank]; exists {
@@ -579,10 +581,10 @@ func (db *DB) GetLeaderboard(ctx context.Context) ([]LeaderboardEntry, error) {
 				g.model_id,
 				g.model_name,
 				COUNT(r.generation_id)::integer AS votes,
-				AVG((4.0 - r.rank) / 3.0) AS average_user_score,
+				AVG((5.0 - r.rank) / 4.0) AS average_user_score,
 				AVG(g.inference_seconds / NULLIF(g.audio_duration_seconds, 0)) AS rtf,
 				AVG(
-					((4.0 - r.rank) / 3.0)
+					((5.0 - r.rank) / 4.0)
 					/ NULLIF(g.inference_seconds / NULLIF(g.audio_duration_seconds, 0), 0)
 				) AS combined_score
 			FROM generations g
@@ -606,7 +608,8 @@ func (db *DB) GetLeaderboard(ctx context.Context) ([]LeaderboardEntry, error) {
 				('audio8', 'Audio-8'),
 				('zonos3-mini', 'ZONOS3 Mini'),
 				('voxcpm2', 'VoxCPM2'),
-				('omnivoice', 'OmniVoice')
+				('omnivoice', 'OmniVoice'),
+				('voxtream3', 'VoXtream3')
 			) AS m(model_id, model_name)
 			LEFT JOIN model_stats s ON s.model_id = m.model_id
 		),
@@ -629,7 +632,7 @@ func (db *DB) GetLeaderboard(ctx context.Context) ([]LeaderboardEntry, error) {
 	}
 	defer rows.Close()
 
-	entries := make([]LeaderboardEntry, 0, 4)
+	entries := make([]LeaderboardEntry, 0, 5)
 	for rows.Next() {
 		var entry LeaderboardEntry
 		var rank *int

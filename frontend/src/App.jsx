@@ -10,6 +10,7 @@ const MODELS = [
   { id: 'zonos3-mini', name: 'ZONOS3 Mini', color: 'green' },
   { id: 'voxcpm2', name: 'VoxCPM2', color: 'blue' },
   { id: 'omnivoice', name: 'OmniVoice', color: 'yellow' },
+  { id: 'voxtream3', name: 'VoXtream3', color: 'purple' },
 ];
 
 const INITIAL_RESULTS = MODELS.map((model) => ({
@@ -87,7 +88,7 @@ function GenerationCard({ result, stage, onRankChange, usedRanks, onRetry }) {
   const loading = result.status === 'queued' || result.status === 'running';
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
-  const rankChoices = [1, 2, 3, 4].filter(
+  const rankChoices = Array.from({ length: MODELS.length }, (_, index) => index + 1).filter(
     (rank) => !usedRanks.has(String(rank)) || String(rank) === result.rank,
   );
 
@@ -212,7 +213,7 @@ function Leaderboard({ entries, loading, error, onRefresh }) {
         </button>
       </header>
       <p className="leaderboard-formula">
-        Среднее по прогонам <span>((4 − место) / 3) / RTF</span>
+        Среднее по прогонам <span>((5 − место) / 4) / RTF</span>
       </p>
       {error ? (
         <div className="leaderboard-message leaderboard-message--error" role="status">
@@ -550,7 +551,7 @@ export default function App() {
   const submitRanking = async (event) => {
     event.preventDefault();
     if (new Set(results.map((result) => result.rank)).size !== MODELS.length || results.some((result) => !result.rank)) {
-      setError('Назначьте уникальное место от 1 до 4 каждой генерации.');
+      setError(`Назначьте уникальное место от 1 до ${MODELS.length} каждой генерации.`);
       return;
     }
 
@@ -612,7 +613,7 @@ export default function App() {
             <div className="page-intro">
               <span className="eyebrow">01 / Данные для инференса</span>
               <h1>Проверим, как звучит ваш текст</h1>
-              <p>Задайте текст и образец голоса. Четыре модели сгенерируют аудио для сравнения.</p>
+              <p>Задайте текст и образец голоса. Пять моделей сгенерируют аудио для сравнения.</p>
             </div>
             <form className="setup-form panel" onSubmit={startGenerations}>
               <label className="field">
@@ -689,7 +690,7 @@ export default function App() {
               </div>
               {error && <p className="form-error" role="alert">{error}</p>}
               <button className="primary-button" type="submit" disabled={creatingRequest}>
-                {creatingRequest ? 'Отправляем данные...' : 'Запустить 4 генерации'} <span aria-hidden="true">→</span>
+                {creatingRequest ? 'Отправляем данные...' : `Запустить ${MODELS.length} генераций`} <span aria-hidden="true">→</span>
               </button>
               <p className="privacy-note">Файл загружается один раз в локальный backend, который отправляет задания в inference.</p>
             </form>
@@ -703,7 +704,7 @@ export default function App() {
                 <span className="eyebrow">{page === 'ranking' ? '03 / Оценка' : '02 / Результаты генерации'}</span>
                 <h1>{page === 'ranking' ? 'Расставьте генерации по местам' : 'Слушайте и сравнивайте'}</h1>
                 <p>{page === 'ranking'
-                  ? 'Назначьте каждому варианту уникальное место: 1 — лучший, 4 — наименее предпочтительный.'
+                  ? `Назначьте каждому варианту уникальное место: 1 — лучший, ${MODELS.length} — наименее предпочтительный.`
                   : 'Каждая модель генерирует независимо. Прослушайте результаты, когда они будут готовы.'}</p>
               </div>
               <button className="secondary-button" type="button" onClick={cancelAndReset}>Новый тест</button>
@@ -711,7 +712,7 @@ export default function App() {
             {page !== 'ranking' && (
               <div className="overall-status" role="status">
                 <span>{page === 'generating' ? 'Генерации выполняются' : 'Генерации завершены'}</span>
-                <span>{completedCount} из 4 готово{failedCount ? ` · ${failedCount} с ошибкой` : ''}</span>
+                <span>{completedCount} из {MODELS.length} готово{failedCount ? ` · ${failedCount} с ошибкой` : ''}</span>
               </div>
             )}
             {page === 'ranking' && (
@@ -757,7 +758,7 @@ export default function App() {
             <div className="complete-icon" aria-hidden="true">✓</div>
             <span className="eyebrow">04 / Готово</span>
             <h1>Рейтинг сохранён</h1>
-            <p>Оценки сохранены в backend и связаны с четырьмя генерациями и их метриками.</p>
+            <p>Оценки сохранены в backend и связаны с пятью генерациями и их метриками.</p>
             <ol className="final-ranking">
               {[...submission.generations].sort((a, b) => a.rank - b.rank).map((generation) => (
                 <li key={generation.model}>

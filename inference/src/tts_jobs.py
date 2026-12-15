@@ -16,6 +16,7 @@ audio8_cache_volume = modal.Volume.from_name("tts-audio8-model-cache", create_if
 zonos_cache_volume = modal.Volume.from_name("tts-zonos3-model-cache", create_if_missing=True)
 voxcpm_cache_volume = modal.Volume.from_name("tts-voxcpm-model-cache", create_if_missing=True)
 omnivoice_cache_volume = modal.Volume.from_name("tts-omnivoice-model-cache", create_if_missing=True)
+voxtream_cache_volume = modal.Volume.from_name("tts-voxtream-model-cache", create_if_missing=True)
 
 tts_image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -35,6 +36,19 @@ tts_image = (
         "zyphra-textnorm",
         "voxcpm",
         "omnivoice",
+    )
+    .env({"HF_HOME": MODEL_CACHE_PATH})
+)
+
+voxtream_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("espeak-ng")
+    .uv_pip_install(
+        "torch",
+        "torchaudio",
+        "numpy",
+        "soundfile",
+        "voxtream==0.3.0",
     )
     .env({"HF_HOME": MODEL_CACHE_PATH})
 )
@@ -263,6 +277,63 @@ def generate_omnivoice(
     if hasattr(waveform, "detach"):
         waveform = waveform.detach().cpu().numpy()
     sample_rate = 24000
+    metrics = _generation_metrics(torch, started_at, waveform, sample_rate)
+    return {"audio": _wav_bytes(waveform, sample_rate), "metrics": metrics}
+
+
+@app.function(
+    image=voxtream_image,
+    gpu=["T4", "L4", "A10"],
+    max_containers=MAX_CONTAINERS_PER_MODEL,
+    scaledown_window=10,
+    retries=1,
+    timeout=900,
+    volumes={MODEL_CACHE_PATH: voxtream_cache_volume},
+)
+@modal.concurrent(max_inputs=MAX_INPUTS_PER_CONTAINER)
+def generate_voxtream(text: str, reference_audio: bytes) -> dict[str, Any]:
+    import json
+    from pathlib import Path
+
+    import numpy as np
+    import torch
+    from voxtream.config import SpeechGeneratorConfig
+    from voxtream.generator import SpeechGenerator
+    from voxtream.resources import find_file
+    from voxtream.utils.text.language_detection import LanguageDetector
+    from voxtream.utils.generator import set_seed
+
+    if "voxtream" not in _MODEL_CACHE:
+        set_seed()
+        with open(find_file("configs/generator.json")) as config_file:
+            config = SpeechGeneratorConfig(**json.load(config_file))
+        with open(find_file("configs/speaking_rate.json")) as rate_file:
+            speaking_rate_config = json.load(rate_file)
+        generator = SpeechGenerator(config, speaking_rate_config)
+        detector = LanguageDetector(generator.languages)
+        _MODEL_CACHE["voxtream"] = (generator, detector)
+        voxtream_cache_volume.commit()
+
+    generator, detector = _MODEL_CACHE["voxtream"]
+    detection = detector.detect(text, prior="ru")
+    language = detection.language
+    text = detection.spans if detection.spans else text
+
+    with _reference_audio_file(reference_audio) as audio_path:
+        started_at = _start_inference(torch)
+        audio_frames = [
+            frame
+            for frame, _ in generator.generate_stream(
+                prompt_audio_path=Path(audio_path),
+                text=text,
+                language=language,
+            )
+        ]
+
+    if not audio_frames:
+        raise RuntimeError("VoXtream3 generated no audio frames")
+    waveform = np.concatenate(audio_frames).astype(np.float32)
+    sample_rate = generator.config.mimi_sr
     metrics = _generation_metrics(torch, started_at, waveform, sample_rate)
     return {"audio": _wav_bytes(waveform, sample_rate), "metrics": metrics}
 

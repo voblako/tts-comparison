@@ -49,6 +49,7 @@ def fastapi_app():
         "zonos3-mini": "generate_zonos3",
         "voxcpm2": "generate_voxcpm",
         "omnivoice": "generate_omnivoice",
+        "voxtream3": "generate_voxtream",
     }
 
     @web_app.post("/generate")

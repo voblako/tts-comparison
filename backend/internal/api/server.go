@@ -20,6 +20,7 @@ var inferenceModels = []storage.Model{
 	{ID: "zonos3-mini", Name: "ZONOS3 Mini"},
 	{ID: "voxcpm2", Name: "VoxCPM2"},
 	{ID: "omnivoice", Name: "OmniVoice"},
+	{ID: "voxtream3", Name: "VoXtream3"},
 }
 
 type Server struct {

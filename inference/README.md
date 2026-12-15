@@ -1,12 +1,12 @@
 # Speech generation on Modal
 
-The `src/tts_jobs.py` app provides queued GPU workers for the four
-models in `TTS_test.ipynb`: Audio-8, ZONOS3 Mini, VoxCPM2, and OmniVoice.
+The `src/tts_jobs.py` app provides queued GPU workers for the five
+models in `TTS_test.ipynb`: Audio-8, ZONOS3 Mini, VoxCPM2, OmniVoice, and VoXtream3.
 Each model has its own Modal Function and model-cache Volume. A model is loaded
 once per container and its downloads are committed to the corresponding Volume.
 
 The job Functions are capped at one container and one input per container.
-This allows at most one active generation per model (up to four generations
+This allows at most one active generation per model (up to five generations
 across the app), while additional jobs remain queued. To raise this limit,
 change `MAX_CONTAINERS_PER_MODEL` in `src/tts_jobs.py`.
 The HTTP app separately preserves the Modal example's `max_inputs=100` limit.
@@ -46,5 +46,6 @@ reported by PyTorch's CUDA allocator and include the model's resident memory.
 curl "$MODAL_URL/result/$CALL_ID" --output speech.wav
 ```
 
-Use one of these `model` values: `audio8`, `zonos3-mini`, `voxcpm2`, or
-`omnivoice`. For ZONOS3 Mini and VoxCPM2, `reference_text` may be omitted.
+Use one of these `model` values: `audio8`, `zonos3-mini`, `voxcpm2`,
+`omnivoice`, or `voxtream3`. For ZONOS3 Mini, VoxCPM2, and VoXtream3,
+`reference_text` may be omitted.

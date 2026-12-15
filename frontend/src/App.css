@@ -94,6 +94,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .model-text--green { color: #6ddd9f; }
 .model-text--blue { color: #83adff; }
 .model-text--yellow { color: #f1ce70; }
+.model-text--purple { color: #cb9cff; }
 .leaderboard-stats { color: #81848c; font-size: 9px; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .leaderboard-score { color: #f0f1f3; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .leaderboard-footer { margin-top: 15px; padding-top: 11px; display: grid; gap: 5px; border-top: 1px solid #303136; color: #777a82; font-size: 9px; line-height: 1.45; }
@@ -153,6 +154,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .model-pill--green { color: #69d7a2; }
 .model-pill--blue { color: #7aaaff; }
 .model-pill--yellow { color: #f1ca64; }
+.model-pill--purple { color: #c68cff; }
 .primary-button, .secondary-button, .retry-button {
   min-height: 46px;
   padding: 0 17px;
@@ -199,6 +201,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .generation-card--green { --model-color: #5dde9b; --model-rgb: 50, 210, 130; }
 .generation-card--blue { --model-color: #76a7ff; --model-rgb: 70, 130, 255; }
 .generation-card--yellow { --model-color: #ffd05c; --model-rgb: 245, 190, 45; }
+.generation-card--purple { --model-color: #c68cff; --model-rgb: 190, 125, 255; }
 .generation-card-header { display: flex; align-items: center; gap: 11px; }
 .generation-color-mark { width: 11px; height: 34px; flex: 0 0 11px; border-radius: 8px; background: var(--model-color); box-shadow: 0 0 18px rgba(var(--model-rgb), .4); }
 .generation-caption { display: block; margin-bottom: 3px; color: rgba(255,255,255,.58); font-size: 9px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
@@ -270,6 +273,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .rank-dot--green { background: #69d7a2; }
 .rank-dot--blue { background: #7aaaff; }
 .rank-dot--yellow { background: #f1ca64; }
+.rank-dot--purple { background: #c68cff; }
 .final-ranking small { margin-left: auto; color: #90939b; font-size: 10px; }
 .complete-panel .privacy-note { margin: -8px 0 22px; }
 @keyframes orbit { to { transform: rotate(360deg); } }
