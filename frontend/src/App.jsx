@@ -263,6 +263,10 @@ export default function App() {
   const [text, setText] = useState('');
   const [referenceText, setReferenceText] = useState('');
   const [referenceAudio, setReferenceAudio] = useState(null);
+  const [referenceAudioUrl, setReferenceAudioUrl] = useState('');
+  const [recording, setRecording] = useState(false);
+  const [requestingRecording, setRequestingRecording] = useState(false);
+  const [recordingError, setRecordingError] = useState('');
   const [results, setResults] = useState(INITIAL_RESULTS);
   const [error, setError] = useState('');
   const [submission, setSubmission] = useState(null);
@@ -273,6 +277,17 @@ export default function App() {
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
   const [leaderboardError, setLeaderboardError] = useState('');
   const controller = useRef(null);
+  const recorder = useRef(null);
+  const recordingStream = useRef(null);
+  const referenceFileInput = useRef(null);
+  const referenceAudioUrlRef = useRef('');
+
+  const updateReferenceAudio = (file) => {
+    if (referenceAudioUrlRef.current) URL.revokeObjectURL(referenceAudioUrlRef.current);
+    referenceAudioUrlRef.current = file ? URL.createObjectURL(file) : '';
+    setReferenceAudio(file);
+    setReferenceAudioUrl(referenceAudioUrlRef.current);
+  };
 
   const requestLeaderboard = useCallback(async (signal) => {
     const response = await fetch(`${API_URL}/api/leaderboard`, { signal });
@@ -294,6 +309,10 @@ export default function App() {
 
   useEffect(() => () => {
     controller.current?.abort();
+    if (referenceAudioUrlRef.current) URL.revokeObjectURL(referenceAudioUrlRef.current);
+    if (recorder.current?.state === 'recording') recorder.current.onstop = null;
+    recorder.current?.stop();
+    recordingStream.current?.getTracks().forEach((track) => track.stop());
   }, []);
 
   useEffect(() => {
@@ -330,6 +349,109 @@ export default function App() {
     }
     setError('Истекло время ожидания backend. Можно начать новый тест.');
     setPage('results');
+  };
+
+  const startRecording = async () => {
+    setRecordingError('');
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setRecordingError('Запись аудио не поддерживается этим браузером.');
+      return;
+    }
+
+    setRequestingRecording(true);
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordingStream.current = stream;
+      const chunks = [];
+      const audioRecorder = new MediaRecorder(stream);
+      recorder.current = audioRecorder;
+      audioRecorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      audioRecorder.onstop = async () => {
+        setRecording(false);
+        stream.getTracks().forEach((track) => track.stop());
+        recordingStream.current = null;
+        recorder.current = null;
+        if (!chunks.length) {
+          setRecordingError('Не удалось записать аудио. Попробуйте ещё раз.');
+          return;
+        }
+
+        let audioContext;
+        try {
+          audioContext = new AudioContext();
+          const recordedBlob = new Blob(chunks, { type: audioRecorder.mimeType });
+          const audioBuffer = await audioContext.decodeAudioData(await recordedBlob.arrayBuffer());
+          const channelCount = audioBuffer.numberOfChannels;
+          const bytesPerSample = 2;
+          const dataLength = audioBuffer.length * channelCount * bytesPerSample;
+          const wavBuffer = new ArrayBuffer(44 + dataLength);
+          const view = new DataView(wavBuffer);
+          const writeString = (offset, value) => {
+            for (let index = 0; index < value.length; index += 1) {
+              view.setUint8(offset + index, value.charCodeAt(index));
+            }
+          };
+
+          writeString(0, 'RIFF');
+          view.setUint32(4, 36 + dataLength, true);
+          writeString(8, 'WAVE');
+          writeString(12, 'fmt ');
+          view.setUint32(16, 16, true);
+          view.setUint16(20, 1, true);
+          view.setUint16(22, channelCount, true);
+          view.setUint32(24, audioBuffer.sampleRate, true);
+          view.setUint32(28, audioBuffer.sampleRate * channelCount * bytesPerSample, true);
+          view.setUint16(32, channelCount * bytesPerSample, true);
+          view.setUint16(34, bytesPerSample * 8, true);
+          writeString(36, 'data');
+          view.setUint32(40, dataLength, true);
+
+          const channels = Array.from(
+            { length: channelCount },
+            (_, channel) => audioBuffer.getChannelData(channel),
+          );
+          let offset = 44;
+          for (let sample = 0; sample < audioBuffer.length; sample += 1) {
+            for (let channel = 0; channel < channelCount; channel += 1) {
+              const value = Math.max(-1, Math.min(1, channels[channel][sample]));
+              view.setInt16(offset, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+              offset += bytesPerSample;
+            }
+          }
+
+          updateReferenceAudio(new File([wavBuffer], 'reference-recording.wav', { type: 'audio/wav' }));
+          if (referenceFileInput.current) referenceFileInput.current.value = '';
+        } catch (conversionError) {
+          setRecordingError(`Не удалось преобразовать запись в WAV: ${conversionError.message}`);
+        } finally {
+          if (audioContext) await audioContext.close();
+        }
+      };
+      audioRecorder.start();
+      setRecording(true);
+      updateReferenceAudio(null);
+      if (referenceFileInput.current) referenceFileInput.current.value = '';
+    } catch (recordError) {
+      stream?.getTracks().forEach((track) => track.stop());
+      recordingStream.current = null;
+      recorder.current = null;
+      setRecordingError(`Не удалось начать запись: ${recordError.message}`);
+    } finally {
+      setRequestingRecording(false);
+    }
+  };
+
+  const stopRecording = () => {
+    if (recorder.current?.state === 'recording') recorder.current.stop();
+  };
+
+  const resetReferenceAudio = () => {
+    updateReferenceAudio(null);
+    setRecordingError('');
+    if (referenceFileInput.current) referenceFileInput.current.value = '';
   };
 
   const startGenerations = async (event) => {
@@ -519,13 +641,43 @@ export default function App() {
                 <label className="field">
                   <span>Референс-аудио (WAV)</span>
                   <input
+                    ref={referenceFileInput}
                     className="file-input"
                     type="file"
                     accept=".wav,audio/wav"
-                    onChange={(event) => setReferenceAudio(event.target.files?.[0] || null)}
-                    required
+                    disabled={recording || requestingRecording}
+                    onChange={(event) => {
+                      setRecordingError('');
+                      updateReferenceAudio(event.target.files?.[0] || null);
+                    }}
                   />
-                  <small>{referenceAudio ? `${referenceAudio.name} · ${(referenceAudio.size / 1024 / 1024).toFixed(1)} МБ` : 'Загрузите образец голоса в формате WAV.'}</small>
+                  <div className="recording-actions">
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={recording ? stopRecording : startRecording}
+                      disabled={requestingRecording}
+                    >
+                      {recording ? 'Остановить запись' : requestingRecording ? 'Подключаем микрофон…' : 'Записать с микрофона'}
+                    </button>
+                    {recording && <span className="recording-indicator" role="status">Идёт запись…</span>}
+                  </div>
+                  <small>
+                    {referenceAudio
+                      ? `${referenceAudio.name} · ${(referenceAudio.size / 1024 / 1024).toFixed(1)} МБ`
+                      : 'Загрузите WAV или запишите образец голоса с микрофона.'}
+                  </small>
+                  {recordingError && <span className="recording-error" role="alert">{recordingError}</span>}
+                  {referenceAudioUrl && (
+                    <div className="reference-preview">
+                      <audio className="result-audio" controls preload="metadata" src={referenceAudioUrl}>
+                        Ваш браузер не поддерживает воспроизведение аудио.
+                      </audio>
+                      <button className="secondary-button" type="button" onClick={resetReferenceAudio}>
+                        Сбросить аудио
+                      </button>
+                    </div>
+                  )}
                 </label>
               </div>
               <div className="model-list" aria-label="Модели для сравнения">
